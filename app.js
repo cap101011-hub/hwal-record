@@ -333,19 +333,24 @@ function shoot(s) {
 }
 
 /* ---------- 방향 표와 메모 보내기 ---------- */
-const COLS = ['통', '앞남', '뒤남'], ROWS = ['넘음', '관중', '짧음'];
+const COLS = ['앞남', '통', '뒤남'], ROWS = ['넘음', '관중', '짧음'], ALL = '전체';
 const cellKey = (row, col) => row === '관중' ? (col === '통' ? '관중' : col) : col === '통' ? `통으로 ${row}` : `${col[0]}나고 ${row}`;
 // 방향을 아는 살 전체에서 차지하는 비율. 아홉 칸을 더하면 100%(반올림 오차 제외)
 function spread(list) {
   const k = list.map(name).filter(x => x !== '빗나감');
-  return { n: k.length, p: (row, col) => pct(k.filter(x => x === cellKey(row, col)).length, k.length) };
+  // 전체 줄과 칸은 반올림한 %를 더하지 않고 화살 수로 다시 계산한다
+  const count = (row, col) => {
+    const keys = (row === ALL ? ROWS : [row]).flatMap(w => (col === ALL ? COLS : [col]).map(c => cellKey(w, c)));
+    return k.filter(x => keys.includes(x)).length;
+  };
+  return { n: k.length, p: (row, col) => pct(count(row, col), k.length) };
 }
 function spreadHtml(list) {
   const t = spread(list); if (!t.n) return '';
-  return `<section><h2>방향과 거리</h2><table class="spread"><thead><tr><td></td>${COLS.map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${ROWS.map(w => `<tr><th scope="row">${w}</th>${COLS.map(c => `<td${w === '관중' && c === '통' ? ' class="c"' : ''}>${t.p(w, c)}%</td>`).join('')}</tr>`).join('')}</tbody></table>
-  <p class="sub" style="margin-top:8px">관중 줄의 앞남과 뒤남은 높이는 맞고 옆으로 빗나간 살입니다.${t.n < list.length ? ` 방향을 모르는 ${list.length - t.n}시는 뺐습니다.` : ''}</p></section>`;
+  return `<section><h2>방향과 거리</h2><table class="spread"><thead><tr><td></td>${[...COLS, ALL].map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${[...ROWS, ALL].map(w => `<tr><th scope="row">${w}</th>${[...COLS, ALL].map(c => `<td${w === ALL || c === ALL ? ' class="t"' : w === '관중' && c === '통' ? ' class="c"' : ''}>${t.p(w, c)}%</td>`).join('')}</tr>`).join('')}</tbody></table>
+  <p class="sub" style="margin-top:8px">관중 줄의 앞남과 뒤남은 높이는 맞고 옆으로 빗나간 살입니다. 실제 관중률은 관중 줄의 통입니다.${t.n < list.length ? ` 방향을 모르는 ${list.length - t.n}시는 뺐습니다.` : ''}</p></section>`;
 }
-const spreadText = list => { const t = spread(list); return t.n ? `방향과 거리\n${ROWS.map(w => `${w}: ${COLS.map(c => `${c} ${t.p(w, c)}%`).join(', ')}`).join('\n')}\n` : ''; };
+const spreadText = list => { const t = spread(list); return t.n ? `방향과 거리\n${[...ROWS, ALL].map(w => `${w}: ${[...COLS, ALL].map(c => `${c} ${t.p(w, c)}%`).join(', ')}`).join('\n')}\n` : ''; };
 const memoSheet = s => `활쏘기 시지 ${nice(s.date)} ${s.venue}
 ${hits(s.s)}중 / ${s.s.length}시 (${pct(hits(s.s), s.s.length)}%)
 
