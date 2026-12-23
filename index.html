@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>활쏘기 기록</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1d3f72">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="활쏘기">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="head"></header>
+<main id="main"></main>
+<nav id="nav" aria-label="화면 이동">
+<button data-tab="rec">기록</button><button data-tab="sheet">시지</button><button data-tab="stat">통계</button><button data-tab="set">설정</button>
+</nav>
+<div id="toast" aria-live="polite" aria-atomic="true"></div>
+<dialog id="ask"><p id="askText"></p><div class="row"><button id="askNo" class="soft">취소</button><button id="askYes" class="main"></button></div></dialog>
+<script src="ranges.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
