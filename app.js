@@ -251,19 +251,23 @@ function bindForm(o, start) {
 /* ---------- 기록 ---------- */
 let vr = null, fix = null; // 보고 있는 순(null이면 지금 쏘는 순), 다시 찍을 화살 번호
 function shoot(s) {
-  const n = s.s.length, total = s.rounds * 5, auto = Math.min(Math.floor(n / 5), s.rounds - 1);
+  const n = s.s.length, total = s.rounds * 5;
+  // 승단 기준을 채우면 새 화살을 받지 않는다. 찍은 자리를 고쳐 기준 아래로 내려가면 다시 받는다
+  const done = !!s.dan && hits(s.s) >= DAN[s.dan], auto = Math.min(Math.floor((done ? n - 1 : n) / 5), s.rounds - 1);
   if (vr !== null && vr > auto) vr = null;
   if (fix !== null && !s.s[fix]) fix = null;
-  const ri = vr ?? auto, base = ri * 5, now = s.s.slice(base, base + 5), full = now.length === 5, lastRound = ri === s.rounds - 1;
+  const ri = vr ?? auto, base = ri * 5, now = s.s.slice(base, base + 5), full = now.length === 5, lastRound = ri === s.rounds - 1 || (done && ri === auto), closed = full || done;
   const v = venue(s.venue), w = s.w;
   $('head').innerHTML = `<div class="top"><span>${esc(s.venue)}${s.dan ? `, 승단 ${s.dan}단 ${DAN[s.dan]}중` : ''}</span><span>${hits(s.s)}중 / ${n}시</span></div><h1>${ri + 1}순 <small>/ ${s.rounds}순</small></h1>${gearOf(s) ? `<p class="gear">${esc(gearOf(s))}</p>` : ''}`;
   const slots = [0, 1, 2, 3, 4].map(i => {
-    const x = now[i], gone = fix === base + i, c = gone || (!x && i === now.length && fix === null) ? 'now' : x ? x[0] ? 'hit' : 'miss' : '';
+    const x = now[i], gone = fix === base + i, c = gone || (!x && i === now.length && fix === null && !done) ? 'now' : x ? x[0] ? 'hit' : 'miss' : '';
     return `<button class="${c}" data-n="${i}" aria-label="${i + 1}시 ${gone ? '다시 찍기' : x ? name(x) : '아직'}">${x && !gone ? sym(x[0]) : '<i></i>'}${i + 1}</button>`;
   }).join('');
   const last = now[now.length - 1];
   const line = fix !== null ? `${fix % 5 + 1}시를 다시 찍으세요` : full ? `${ri + 1}순 ${hits(now)}중` : `${last ? `${now.length}시 ${name(last)}. ` : ''}${now.length + 1}시 차례`;
-  const rep = s.dan && full && ri % 3 === 2 && fix === null ? danReport(s, base + 5) : null;
+  let rep = s.dan && full && ri % 3 === 2 && fix === null ? danReport(s, base + 5) : null;
+  if (done && ri === auto && fix === null) rep = { three: `${s.dan}단 기준 ${DAN[s.dan]}중 달성`,
+    left: `${rep ? `${rep.three}, ` : ''}모두 ${hits(s.s)}중 / ${n}시${n < total ? '. 입력 끝' : ''}` };
   const rot = w && has(w.wd) ? (w.wd + 180 - (v && has(v.b) ? v.b : 0)) % 360 : null;
   const marks = now.map((x, i) => has(x[1]) && fix !== base + i ? `<g transform="translate(${+x[1]} ${+x[2]})" stroke="#14233b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle r="10" fill="${x[0] ? '#ffd34d' : '#fff'}" stroke-width="2"/><path d="${x[0] ? 'M-4.5 -4L0 5L4.5 -4' : 'M6 -6L-6 6'}" fill="none"/><text class="no" x="15" y="-6">${i + 1}</text></g>` : '').join('');
   $('main').innerHTML = `<div class="shoot">
@@ -273,7 +277,7 @@ function shoot(s) {
   <div class="ctl"><div class="five">${slots}</div><div class="info${rep ? ' rep' : ''}" id="line" aria-live="polite">${rep ? `<b>${rep.three}</b><span>${rep.left}</span>` : line}</div>
   <div class="row foot"><button class="soft" data-a="prev"${ri ? '' : ' disabled'}>이전 순</button>
   ${lastRound ? '' : `<button class="${full ? 'main' : 'soft'}" data-a="next"${full ? '' : ' disabled'}>다음 순</button>`}
-  <button class="${n >= total && lastRound ? 'main' : 'soft'}" data-a="end">습사 마치기</button></div></div></div>`;
+  <button class="${(done || n >= total) && lastRound ? 'main' : 'soft'}" data-a="end">습사 마치기</button></div></div></div>`;
 
   const put = (i, p) => { s.s[i] = [inBoard(p) ? 1 : 0, p.x, p.y, null]; };
   const cheer = () => { const r = s.s.slice(base, base + 5); if (r.length === 5 && hits(r) === 5) toast('몰기', true); };
@@ -285,6 +289,7 @@ function shoot(s) {
   };
   const place = p => {
     if (fix !== null) { put(fix, p); fix = null; }
+    else if (done) return toast(`${s.dan}단 기준을 채웠습니다. 고치려면 찍은 자리를 누르세요.`);
     else if (full) return toast(lastRound ? '모두 찍었습니다. 고치려면 찍은 자리를 누르세요.' : '다음 순을 누르거나, 고칠 자리를 누르세요.');
     else { put(n, p); vr = now.length === 4 ? ri : vr; }
     save(); render(); cheer();
@@ -307,7 +312,7 @@ function shoot(s) {
     const p = at(e);
     const near = now.map((x, i) => [has(x[1]) && fix !== base + i ? Math.hypot(x[1] - p.x, x[2] - p.y) : 99, i]).sort((a, b) => a[0] - b[0])[0];
     drag = { i: near && near[0] <= 13 ? near[1] : null, p, moved: false };
-    if (drag.i === null && (!full || fix !== null)) ghost(p);
+    if (drag.i === null && (!closed || fix !== null)) ghost(p);
   };
   f.onpointermove = e => {
     if (!drag) return;
@@ -315,7 +320,7 @@ function shoot(s) {
     if (!drag.moved && Math.hypot(p.x - drag.p.x, p.y - drag.p.y) < 8) return;
     drag.moved = true;
     if (drag.i !== null) $('marks').children[now.slice(0, drag.i).filter((x, i) => has(x[1]) && fix !== base + i).length].style.opacity = .25;
-    if (drag.i !== null || !full || fix !== null) ghost(p);
+    if (drag.i !== null || !closed || fix !== null) ghost(p);
   };
   f.onpointerup = e => {
     if (!drag) return;
@@ -336,7 +341,7 @@ function shoot(s) {
     if (a === 'end') {
       if (!n) return ask('쏜 화살이 없습니다. 이 습사를 지울까요?', '지우기', () => { db.sess = db.sess.filter(x => x !== s); db.cur = null; save(); render(); });
       const end = () => { db.cur = vr = fix = null; open = s.id; tab = 'sheet'; editing = false; save(); render(); };
-      n >= total ? end() : ask(`${total}시 가운데 ${n}시를 쏘았습니다. 여기서 마칠까요?`, '마치기', end);
+      done || n >= total ? end() : ask(`${total}시 가운데 ${n}시를 쏘았습니다. 여기서 마칠까요?`, '마치기', end);
     }
   };
 }
