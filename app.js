@@ -29,6 +29,14 @@ const venue = n => db.venues.find(v => v.n === n);
 const hits = a => a.reduce((t, s) => t + s[0], 0);
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
 const roundsOf = s => Array.from({ length: Math.ceil(s.s.length / 5) }, (_, i) => s.s.slice(i * 5, i * 5 + 5));
+// 승단 연습: 9순(45시)에 필요한 관중 수
+const DAN = { 1: 24, 2: 26, 3: 28, 4: 30 }, DAN_ROUNDS = 9;
+// 세 순을 마칠 때마다 그 세 순의 관중 수와 승단까지 남은 관중 수를 알린다. end는 거기까지 쏜 화살 수
+function danReport(s, end) {
+  const total = hits(s.s.slice(0, end)), left = DAN[s.dan] - total, rest = s.rounds * 5 - end, r = end / 5;
+  return { three: `${r - 2}~${r}순 ${hits(s.s.slice(end - 15, end))}중/3순`,
+    left: left <= 0 ? `모두 ${total}중, ${s.dan}단 기준 달성` : rest ? `${s.dan}단까지 ${left}중 남음 (남은 화살 ${rest}시)` : `모두 ${total}중, ${s.dan}단에 ${left}중 모자람` };
+}
 const gearOf = s => [s.bow, s.arrow].filter(Boolean).join(', ') || s.gear || ''; // gear는 목록이 생기기 전의 기록
 const sym = hit => `<svg class="sym ${hit ? 'h' : 'm'}" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.7"/><path d="${hit ? 'M6 6.2L10 14.2L14 6.2' : 'M16 4L4 16'}"/></svg>`;
 const molgi = s => roundsOf(s).filter(r => r.length === 5 && hits(r) === 5).length;
@@ -148,8 +156,8 @@ const dots = a => a.filter(s => has(s[1])).map(s => `<circle cx="${+s[1]}" cy="$
 
 /* ---------- 정보 입력 ---------- */
 function newDraft() {
-  const p = db.sess[0] || {};
-  return { venue: p.venue || db.venues[0]?.n || '', rounds: p.rounds || 20, bow: db.bow, arrow: db.arrow, gear: '', mark: p.mark || '', change: '', note: '', date: today(), w: null };
+  const p = db.sess[0] || {}, usual = db.sess.find(x => !x.dan);
+  return { venue: p.venue || db.venues[0]?.n || '', dan: 0, rounds: usual?.rounds || 20, bow: db.bow, arrow: db.arrow, gear: '', mark: p.mark || '', change: '', note: '', date: today(), w: null };
 }
 const opt = (v, t, sel) => `<option value="${esc(v)}"${String(sel ?? '') === String(v) ? ' selected' : ''}>${esc(t)}</option>`;
 const dirOpts = d => opt('', '모름', has(d) ? 'x' : '') + DIRS.map((n, i) => opt(i * 45, n, has(d) ? dirIx(d) * 45 : 'x')).join('');
@@ -176,7 +184,7 @@ function form(o, start) {
   <div id="addV" class="row" hidden><input id="newV" placeholder="활터 이름" aria-label="새 활터 이름"><button type="button" class="soft" data-a="addV" style="flex:none">추가</button></div>
   ${v ? `<label>사대에서 과녁이 있는 쪽<select data-a="bear">${dirOpts(v.b)}</select></label>` : ''}
   <div class="two"><label>날짜<input type="date" data-f="date" value="${esc(o.date)}"></label>
-  <label>순 수<input type="number" inputmode="numeric" min="1" max="50" data-f="rounds" value="${esc(o.rounds)}"></label></div>
+  <label>순 수<input type="number" inputmode="numeric" min="1" max="50" data-f="rounds" value="${esc(o.rounds)}"${o.dan ? ' disabled' : ''}></label></div>
   <section class="wx" id="wx">${wxBox(o)}</section>
   ${[['bow', '활', db.bows], ['arrow', '화살', db.arrows]].map(([k, t, a]) => `<label>${t}<select data-f="${k}">${opt('', a.length ? '고르지 않음' : '설정에서 먼저 등록하세요', o[k])}${[...new Set([...a, o[k]].filter(Boolean))].map(n => opt(n, n === db[k] ? `${n} (주력)` : n, o[k])).join('')}</select></label>`).join('')}
   <label>표 위치<input data-f="mark" value="${esc(o.mark)}"></label>
@@ -248,20 +256,21 @@ function shoot(s) {
   if (fix !== null && !s.s[fix]) fix = null;
   const ri = vr ?? auto, base = ri * 5, now = s.s.slice(base, base + 5), full = now.length === 5, lastRound = ri === s.rounds - 1;
   const v = venue(s.venue), w = s.w;
-  $('head').innerHTML = `<div class="top"><span>${esc(s.venue)}</span><span>${hits(s.s)}중 / ${n}시</span></div><h1>${ri + 1}순 <small>/ ${s.rounds}순</small></h1>${gearOf(s) ? `<p class="gear">${esc(gearOf(s))}</p>` : ''}`;
+  $('head').innerHTML = `<div class="top"><span>${esc(s.venue)}${s.dan ? `, 승단 ${s.dan}단 ${DAN[s.dan]}중` : ''}</span><span>${hits(s.s)}중 / ${n}시</span></div><h1>${ri + 1}순 <small>/ ${s.rounds}순</small></h1>${gearOf(s) ? `<p class="gear">${esc(gearOf(s))}</p>` : ''}`;
   const slots = [0, 1, 2, 3, 4].map(i => {
     const x = now[i], gone = fix === base + i, c = gone || (!x && i === now.length && fix === null) ? 'now' : x ? x[0] ? 'hit' : 'miss' : '';
     return `<button class="${c}" data-n="${i}" aria-label="${i + 1}시 ${gone ? '다시 찍기' : x ? name(x) : '아직'}">${x && !gone ? sym(x[0]) : '<i></i>'}${i + 1}</button>`;
   }).join('');
   const last = now[now.length - 1];
   const line = fix !== null ? `${fix % 5 + 1}시를 다시 찍으세요` : full ? `${ri + 1}순 ${hits(now)}중` : `${last ? `${now.length}시 ${name(last)}. ` : ''}${now.length + 1}시 차례`;
+  const rep = s.dan && full && ri % 3 === 2 && fix === null ? danReport(s, base + 5) : null;
   const rot = w && has(w.wd) ? (w.wd + 180 - (v && has(v.b) ? v.b : 0)) % 360 : null;
   const marks = now.map((x, i) => has(x[1]) && fix !== base + i ? `<g transform="translate(${+x[1]} ${+x[2]})" stroke="#14233b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle r="10" fill="${x[0] ? '#ffd34d' : '#fff'}" stroke-width="2"/><path d="${x[0] ? 'M-4.5 -4L0 5L4.5 -4' : 'M6 -6L-6 6'}" fill="none"/><text class="no" x="15" y="-6">${i + 1}</text></g>` : '').join('');
   $('main').innerHTML = `<div class="shoot">
   <button class="wind" data-a="info">${rot === null ? '' : `<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M13 2l6 9h-4v13h-4V11H7z" fill="#1d3f72" transform="rotate(${rot} 13 13)"/></svg>`}
   <span>${w && (weatherText(w) || windText(w, v)) ? `${esc(windText(w, v))}<br>${esc(weatherText(w))}` : '날씨와 메모 적기'}</span></button>
   <svg class="field" id="field" viewBox="${VIEW}" role="img" aria-label="과녁과 둘레. 살이 떨어진 자리를 누르면 기록, 찍은 자리를 다시 누르면 지움">${board}${guide()}<g id="marks">${marks}</g><g id="ghost"></g></svg>
-  <div class="ctl"><div class="five">${slots}</div><div class="info" id="line" aria-live="polite">${line}</div>
+  <div class="ctl"><div class="five">${slots}</div><div class="info${rep ? ' rep' : ''}" id="line" aria-live="polite">${rep ? `<b>${rep.three}</b><span>${rep.left}</span>` : line}</div>
   <div class="row foot"><button class="soft" data-a="prev"${ri ? '' : ' disabled'}>이전 순</button>
   ${lastRound ? '' : `<button class="${full ? 'main' : 'soft'}" data-a="next"${full ? '' : ' disabled'}>다음 순</button>`}
   <button class="${n >= total && lastRound ? 'main' : 'soft'}" data-a="end">습사 마치기</button></div></div></div>`;
@@ -380,6 +389,10 @@ function facts(s) {
   const n = s.s.length, v = venue(s.venue), half = Math.floor(s.rounds / 2) * 5, a = [];
   a.push(['순 평균', n ? `${(hits(s.s) / n * 5).toFixed(1)}중` : '']);
   a.push(['몰기', `${molgi(s)}회`]);
+  if (s.dan) {
+    a.push(['승단 연습', `${s.dan}단 기준 ${DAN[s.dan]}중, ${hits(s.s) >= DAN[s.dan] ? '달성' : `${DAN[s.dan] - hits(s.s)}중 모자람`}`]);
+    a.push(['3순마다', [0, 15, 30].filter(i => n > i).map(i => `${hits(s.s.slice(i, i + 15))}중`).join(', ')]);
+  }
   if (n > 45) a.push(['9순까지', `${hits(s.s.slice(0, 45))}중 / 45시`]);
   if (n > half && half) a.push(['전반, 후반', `${pct(hits(s.s.slice(0, half)), half)}%, ${pct(hits(s.s.slice(half)), n - half)}%`]);
   const m = MISS.map(k => [k, s.s.filter(x => missOf(x) === k).length]).filter(x => x[1]).sort((x, y) => y[1] - x[1]);
@@ -395,7 +408,7 @@ function sheets() {
   const s = db.sess.find(x => x.id === open);
   if (!s) {
     $('head').innerHTML = `<div class="top"><span>시지</span></div><h1>${db.sess.length}<small>회 습사</small></h1>`;
-    $('main').innerHTML = db.sess.length ? `<div class="pad"><div class="list">${db.sess.map(x => `<button data-o="${+x.id}"><span>${esc(nice(x.date))}<br><span class="sub">${esc(x.venue)}${x.id === db.cur ? ', 쏘는 중' : ''} ${esc(windText(x.w))}</span></span><b>${hits(x.s)}<small class="sub"> / ${x.s.length}</small></b></button>`).join('')}</div></div>` : '<div class="pad"><p>아직 시지가 없습니다. 기록에서 습사를 시작하세요.</p></div>';
+    $('main').innerHTML = db.sess.length ? `<div class="pad"><div class="list">${db.sess.map(x => `<button data-o="${+x.id}"><span>${esc(nice(x.date))}<br><span class="sub">${esc(x.venue)}${x.dan ? `, 승단 ${+x.dan}단` : ''}${x.id === db.cur ? ', 쏘는 중' : ''} ${esc(windText(x.w))}</span></span><b>${hits(x.s)}<small class="sub"> / ${x.s.length}</small></b></button>`).join('')}</div></div>` : '<div class="pad"><p>아직 시지가 없습니다. 기록에서 습사를 시작하세요.</p></div>';
     $('main').firstChild.onclick = e => { const b = e.target.closest('[data-o]'); if (b) { open = +b.dataset.o; render(); } };
     return;
   }
@@ -499,7 +512,7 @@ function clean(j) { // 불러온 파일에서 아는 항목만 옮긴다
     venues: j.venues.filter(v => v && v.n).map(v => ({ n: str(v.n), lat: num(v.lat), lon: num(v.lon), b: num(v.b) })),
     sess: j.sess.filter(s => s && num(s.id) && /^\d{4}-\d\d-\d\d$/.test(s.date) && Array.isArray(s.s)).map(s => {
       const shots = s.s.slice(0, 250).filter(Array.isArray).map(x => [x[0] ? 1 : 0, num(x[1]), num(x[2]), MISS.includes(oldMiss(x[3])) ? oldMiss(x[3]) : null]);
-      return { id: +s.id, date: s.date, venue: str(s.venue), rounds: Math.min(50, Math.max(1, Math.ceil(shots.length / 5), num(s.rounds) || 20)), bow: str(s.bow), arrow: str(s.arrow), gear: str(s.gear), mark: str(s.mark), change: str(s.change), note: str(s.note),
+      return { id: +s.id, dan: DAN[s.dan] ? +s.dan : 0, date: s.date, venue: str(s.venue), rounds: Math.min(50, Math.max(1, Math.ceil(shots.length / 5), num(s.rounds) || 20)), bow: str(s.bow), arrow: str(s.arrow), gear: str(s.gear), mark: str(s.mark), change: str(s.change), note: str(s.note),
         w: s.w ? { t: str(s.w.t), sky: SKY.includes(s.w.sky) ? s.w.sky : null, temp: num(s.w.temp), rh: num(s.w.rh), p: num(s.w.p), ws: num(s.w.ws), wg: num(s.w.wg), wd: num(s.w.wd) } : null, s: shots };
     })
   };
@@ -577,7 +590,12 @@ function render() {
   if (s && !info) return shoot(s);
   if (!s) { db.draft = db.draft || newDraft(); if (!db.draft.s && db.draft.day !== today()) { db.draft.day = db.draft.date = today(); db.draft.w = null; db.draft.bow = db.bow; db.draft.arrow = db.arrow; db.draft.auto = db.draft.picked = false; } }
   if (!s) for (const k of ['bow', 'arrow']) db.draft[k] ??= db[k];
-  $('head').innerHTML = s ? `<div class="top"><span>${esc(s.venue)}</span></div><h1>습사 정보</h1>` : `<div class="top"><span>${esc(nice(today()))}</span></div><h1>오늘 습사</h1><p class="gear">${gearOf(db) ? `주력 ${esc(gearOf(db))}` : '설정에서 주력 활과 화살을 등록하세요'}</p>`;
+  $('head').innerHTML = s ? `<div class="top"><span>${esc(s.venue)}</span></div><h1>습사 정보</h1>` : `<div class="top"><span>${esc(nice(today()))}</span></div><div class="title"><h1>오늘 습사</h1><select id="mode" aria-label="연습 모드">${opt(0, '습사용', db.draft.dan || 0)}${Object.keys(DAN).map(d => opt(d, `승단용 ${d}단`, db.draft.dan)).join('')}</select></div>${db.draft.dan ? `<p class="gear">${db.draft.dan}단 기준 ${DAN[db.draft.dan]}중 / ${DAN_ROUNDS}순</p>` : ''}<p class="gear">${gearOf(db) ? `주력 ${esc(gearOf(db))}` : '설정에서 주력 활과 화살을 등록하세요'}</p>`;
+  if (!s) $('mode').onchange = e => {
+    const o = db.draft, d = +e.target.value;
+    if (d) o.rounds = DAN_ROUNDS; else if (o.dan) o.rounds = newDraft().rounds;
+    o.dan = d; save(); render();
+  };
   $('main').innerHTML = form(s || db.draft, !s); bindForm(s || db.draft, !s);
   if (!s && !db.draft.auto) findPlace(db.draft);
 }
